@@ -1,0 +1,915 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Match-3 (3 Levels)</title>
+  <style>
+    :root{
+      --bg:#0b1020; --panel:rgba(12,16,34,.82); --panel2:rgba(12,16,34,.92);
+      --text:#d7e6ff; --muted:#8aa5cc; --accent:#ffd36a; --ok:#72f1b8; --danger:#ff5a7a;
+      --cell:44px;
+    }
+    html,body{margin:0;height:100%;background:radial-gradient(1200px 900px at 50% 20%, #141a36, var(--bg));color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;overflow:hidden;touch-action:none;}
+    #wrap{height:100%;display:grid;grid-template-rows:auto 1fr auto;gap:10px;padding:10px 10px 12px;box-sizing:border-box;}
+    #topbar{
+      display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;
+      background:linear-gradient(to bottom, var(--panel2), rgba(12,16,34,.35));
+      border:1px solid rgba(255,255,255,.12); border-radius:14px; padding:10px 12px;
+      backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+    }
+    #hud{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+    .pill{padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);font-size:14px;}
+    .pill b{color:var(--accent)}
+    .pill .ok{color:var(--ok)}
+    .pill .bad{color:var(--danger)}
+    #actions{display:flex;gap:8px;align-items:center;}
+    button{
+      background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.14);
+      color:var(--text); padding:9px 12px; border-radius:12px; font-weight:750;
+    }
+    button:active{transform:translateY(1px)}
+    #gameArea{
+      display:grid; place-items:center;
+      background:rgba(255,255,255,.03);
+      border:1px solid rgba(255,255,255,.10);
+      border-radius:16px;
+      padding:10px;
+      position:relative;
+      overflow:hidden;
+    }
+    #board{
+      display:grid;
+      grid-template-columns:repeat(8, var(--cell));
+      grid-template-rows:repeat(8, var(--cell));
+      gap:6px;
+      user-select:none;
+      -webkit-tap-highlight-color:transparent;
+    }
+    .cell{
+      width:var(--cell); height:var(--cell);
+      border-radius:14px;
+      background:rgba(255,255,255,.06);
+      border:1px solid rgba(255,255,255,.12);
+      display:grid; place-items:center;
+      position:relative;
+      transition:transform 120ms ease, outline 120ms ease, box-shadow 120ms ease;
+      box-shadow:0 10px 26px rgba(0,0,0,.25);
+    }
+    .cell.selected{
+      outline:2px solid rgba(255,211,106,.9);
+      box-shadow:0 0 0 4px rgba(255,211,106,.22), 0 10px 28px rgba(0,0,0,.35);
+      transform:translateY(-1px);
+    }
+    .candy{
+      width:82%; height:82%;
+      border-radius:14px;
+      border:1px solid rgba(0,0,0,.25);
+      box-shadow: inset 0 10px 18px rgba(255,255,255,.10), inset 0 -10px 18px rgba(0,0,0,.22);
+      position:relative;
+      transition:transform 140ms ease, opacity 140ms ease;
+    }
+    .pop{ transform:scale(0.85); opacity:.1; }
+    .drop{ animation:drop 120ms ease; }
+    @keyframes drop { from{ transform:translateY(-10px);} to{ transform:translateY(0);} }
+
+    /* Jelly overlay: a frosty layer you must clear by matching on that cell */
+    .jelly::after{
+      content:"";
+      position:absolute; inset:4px;
+      border-radius:12px;
+      background:linear-gradient(135deg, rgba(215,230,255,.28), rgba(114,241,184,.12));
+      border:1px solid rgba(215,230,255,.22);
+      box-shadow: inset 0 0 18px rgba(215,230,255,.10);
+      pointer-events:none;
+    }
+
+    #footer{
+      display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;
+      padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.10);
+      color:var(--muted);font-size:13px;
+    }
+    .kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:2px 6px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:var(--text)}
+    #overlay{
+      position:absolute; inset:0; display:none; place-items:center; padding:16px;
+      background:rgba(0,0,0,.62);
+    }
+    #card{
+      width:min(640px,100%);
+      background:rgba(12,16,34,.92);
+      border:1px solid rgba(255,255,255,.16);
+      border-radius:18px;
+      padding:16px;
+      box-shadow:0 24px 80px rgba(0,0,0,.55);
+    }
+    #card h1{margin:0 0 8px;font-size:18px}
+    #card p{margin:8px 0;color:var(--muted);line-height:1.35;font-size:13px}
+    #card ul{margin:8px 0 12px;color:var(--muted);font-size:13px}
+    #card li{margin:6px 0}
+    #card .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+    #card .row button{flex:1;min-width:150px}
+  </style>
+</head>
+<body>
+<div id="wrap">
+  <div id="topbar">
+    <div id="hud">
+      <div class="pill">Level <b id="lvl">1</b>/3</div>
+      <div class="pill">Moves <b id="moves">25</b></div>
+      <div class="pill">Score <b id="score">0</b></div>
+      <div class="pill" id="goalPill">Goal <b id="goalText">Score 1500</b></div>
+    </div>
+    <div id="actions">
+      <button id="shuffleBtn">Shuffle</button>
+      <button id="restartBtn">Restart</button>
+      <button id="helpBtn">Help</button>
+    </div>
+  </div>
+
+  <div id="gameArea">
+    <div id="board" aria-label="match3 board"></div>
+    <div id="overlay">
+      <div id="card">
+        <h1 id="ovTitle">Match-3</h1>
+        <p id="ovText"></p>
+        <ul id="ovList"></ul>
+        <div class="row">
+          <button id="ovPrimary">Play</button>
+          <button id="ovSecondary">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="footer">
+    <div>
+      Touch: tap a candy, then tap an adjacent candy to swap.
+      Keyboard: <span class="kbd">Arrow Keys</span> + <span class="kbd">Enter</span> (optional)
+    </div>
+    <div>Tip: 4+ matches score more. Level 3: clear all jelly tiles.</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // --------- Config ----------
+  const ROWS = 8, COLS = 8;
+  const COLORS = [
+    { id:"R", name:"Red",   css:"#ff5a7a" },
+    { id:"B", name:"Blue",  css:"#6ea8ff" },
+    { id:"G", name:"Green", css:"#72f1b8" },
+    { id:"Y", name:"Yellow",css:"#ffd36a" },
+    { id:"P", name:"Purple",css:"#c58bff" },
+    { id:"O", name:"Orange",css:"#ffb86b" },
+  ];
+
+  // Levels (3)
+  const LEVELS = [
+    { moves:25, goal:{ type:"score", target:1500 }, jelly:false, title:"Level 1: Score Target" },
+    { moves:28, goal:{ type:"collect", color:"R", target:18 }, jelly:false, title:"Level 2: Collect Reds" },
+    { moves:30, goal:{ type:"jelly+score", jellyTarget:14, scoreTarget:2500 }, jelly:true, title:"Level 3: Clear Jelly + Score" },
+  ];
+
+  // --------- DOM ----------
+  const boardEl = document.getElementById("board");
+  const elLvl = document.getElementById("lvl");
+  const elMoves = document.getElementById("moves");
+  const elScore = document.getElementById("score");
+  const elGoalText = document.getElementById("goalText");
+
+  const overlay = document.getElementById("overlay");
+  const ovTitle = document.getElementById("ovTitle");
+  const ovText  = document.getElementById("ovText");
+  const ovList  = document.getElementById("ovList");
+  const ovPrimary = document.getElementById("ovPrimary");
+  const ovSecondary = document.getElementById("ovSecondary");
+
+  function showOverlay(title, text, bullets, primaryText, primaryFn, secondaryText="Close", secondaryFn=hideOverlay){
+    ovTitle.textContent = title;
+    ovText.textContent = text;
+    ovList.innerHTML = "";
+    (bullets||[]).forEach(b => { const li=document.createElement("li"); li.textContent=b; ovList.appendChild(li); });
+    ovPrimary.textContent = primaryText || "OK";
+    ovSecondary.textContent = secondaryText || "Close";
+    ovPrimary.onclick = () => primaryFn && primaryFn();
+    ovSecondary.onclick = () => secondaryFn && secondaryFn();
+    overlay.style.display = "grid";
+  }
+  function hideOverlay(){ overlay.style.display = "none"; }
+
+  // --------- State ----------
+  let levelIndex = 0;
+  let moves = 0;
+  let score = 0;
+
+  // board[r][c] = { colorIndex, jelly:boolean }
+  let board = [];
+  let selected = null;
+  let busy = false;
+
+  // Progress tracking for goals
+  let collected = { R:0,B:0,G:0,Y:0,P:0,O:0 };
+  let jellyCleared = 0;
+
+  // --------- Helpers ----------
+  const sleep = (ms)=>new Promise(r=>setTimeout(r,ms));
+  const inBounds = (r,c)=>r>=0 && r<ROWS && c>=0 && c<COLS;
+  const manhattan = (a,b)=>Math.abs(a.r-b.r)+Math.abs(a.c-b.c);
+  const randInt = (n)=>Math.floor(Math.random()*n);
+
+  function colorOf(idx){ return COLORS[idx]; }
+
+  function resetProgress(){
+    collected = { R:0,B:0,G:0,Y:0,P:0,O:0 };
+    jellyCleared = 0;
+  }
+
+  function setGoalText(){
+    const L = LEVELS[levelIndex];
+    if (L.goal.type === "score") elGoalText.textContent = `Score ${L.goal.target}`;
+    if (L.goal.type === "collect") elGoalText.textContent = `Collect ${L.goal.target} ${L.goal.color}`;
+    if (L.goal.type === "jelly+score") elGoalText.textContent = `Clear ${L.goal.jellyTarget} jelly + Score ${L.goal.scoreTarget}`;
+  }
+
+  function updateHUD(){
+    elLvl.textContent = String(levelIndex+1);
+    elMoves.textContent = String(moves);
+    elScore.textContent = String(score);
+    setGoalText();
+  }
+
+  // --------- Board generation ----------
+  function makeEmptyBoard(){
+    board = Array.from({length:ROWS}, ()=>Array.from({length:COLS}, ()=>null));
+  }
+
+  function hasMatchAt(r,c){
+    const cell = board[r][c];
+    if (!cell) return false;
+    const ci = cell.colorIndex;
+
+    // horizontal
+    let run = 1;
+    for (let x=c-1; x>=0; x--){ if(board[r][x]?.colorIndex===ci) run++; else break; }
+    for (let x=c+1; x<COLS; x++){ if(board[r][x]?.colorIndex===ci) run++; else break; }
+    if (run >= 3) return true;
+
+    // vertical
+    run = 1;
+    for (let y=r-1; y>=0; y--){ if(board[y][c]?.colorIndex===ci) run++; else break; }
+    for (let y=r+1; y<ROWS; y++){ if(board[y][c]?.colorIndex===ci) run++; else break; }
+    return run >= 3;
+  }
+
+  function seedJelly(){
+    // Level 3: place jelly under a set of tiles (not the top row, to avoid trivial)
+    // We'll mark ~14 positions as jelly.
+    const target = LEVELS[levelIndex].goal.jellyTarget;
+    let placed = 0;
+    const triesMax = 800;
+    let tries = 0;
+    while (placed < target && tries++ < triesMax){
+      const r = 2 + randInt(ROWS-2);
+      const c = randInt(COLS);
+      if (!board[r][c].jelly){
+        board[r][c].jelly = true;
+        placed++;
+      }
+    }
+  }
+
+  function generateBoardNoInitialMatches(){
+    makeEmptyBoard();
+    for (let r=0;r<ROWS;r++){
+      for (let c=0;c<COLS;c++){
+        // pick a color that doesn't immediately create a match
+        let attempts = 0;
+        while (attempts++ < 50){
+          const idx = randInt(COLORS.length);
+          board[r][c] = { colorIndex: idx, jelly:false };
+          if (!hasMatchAt(r,c)) break;
+        }
+      }
+    }
+    // jelly layer for level 3
+    if (LEVELS[levelIndex].jelly) seedJelly();
+  }
+
+  function cloneBoard(){
+    return board.map(row => row.map(cell => cell ? ({...cell}) : null));
+  }
+
+  function swapCells(a,b){
+    const tmp = board[a.r][a.c];
+    board[a.r][a.c] = board[b.r][b.c];
+    board[b.r][b.c] = tmp;
+  }
+
+  // --------- Match detection & clearing ----------
+  function findMatches(){
+    const matched = new Set(); // "r,c"
+    const groups = []; // list of arrays of positions
+    // Horizontal
+    for (let r=0;r<ROWS;r++){
+      let c=0;
+      while (c<COLS){
+        const ci = board[r][c]?.colorIndex;
+        if (ci == null){ c++; continue; }
+        let start=c, end=c;
+        while (end+1<COLS && board[r][end+1]?.colorIndex===ci) end++;
+        const len = end-start+1;
+        if (len>=3){
+          const g=[];
+          for (let x=start;x<=end;x++){
+            matched.add(`${r},${x}`);
+            g.push({r, c:x});
+          }
+          groups.push(g);
+        }
+        c = end+1;
+      }
+    }
+    // Vertical
+    for (let c=0;c<COLS;c++){
+      let r=0;
+      while (r<ROWS){
+        const ci = board[r][c]?.colorIndex;
+        if (ci == null){ r++; continue; }
+        let start=r, end=r;
+        while (end+1<ROWS && board[end+1][c]?.colorIndex===ci) end++;
+        const len = end-start+1;
+        if (len>=3){
+          const g=[];
+          for (let y=start;y<=end;y++){
+            matched.add(`${y},${c}`);
+            g.push({r:y, c});
+          }
+          groups.push(g);
+        }
+        r = end+1;
+      }
+    }
+    const list = [...matched].map(s => {
+      const [r,c]=s.split(",").map(Number);
+      return {r,c};
+    });
+    return { list, groups };
+  }
+
+  function scoreForGroupLen(len){
+    // simple DK/Candy-ish scaling
+    if (len===3) return 100*3;
+    if (len===4) return 100*4 + 120;
+    if (len>=5) return 100*len + 300;
+    return 0;
+  }
+
+  async function clearMatchesAndCascade(){
+    let chain = 0;
+    while (true){
+      const { list, groups } = findMatches();
+      if (list.length === 0) break;
+
+      chain++;
+      // Pop animation
+      for (const pos of list){
+        const el = cellEl(pos.r,pos.c)?.querySelector(".candy");
+        if (el) el.classList.add("pop");
+      }
+      await sleep(110);
+
+      // Apply clearing + scoring + goal tracking
+      // Score by groups (not perfect but fun)
+      let roundScore = 0;
+      for (const g of groups) roundScore += scoreForGroupLen(g.length);
+      // small chain bonus
+      roundScore += (chain-1) * 120;
+      score += roundScore;
+
+      for (const {r,c} of list){
+        const cell = board[r][c];
+        if (!cell) continue;
+        const colorId = COLORS[cell.colorIndex].id;
+        collected[colorId] = (collected[colorId]||0) + 1;
+
+        // clear jelly if present
+        if (cell.jelly){
+          cell.jelly = false;
+          jellyCleared++;
+        }
+        // remove candy
+        board[r][c] = null;
+      }
+
+      renderBoard(true);
+
+      // Gravity drop
+      for (let c=0;c<COLS;c++){
+        let write = ROWS-1;
+        for (let r=ROWS-1;r>=0;r--){
+          if (board[r][c] != null){
+            if (write !== r){
+              board[write][c] = board[r][c];
+              board[r][c] = null;
+            }
+            write--;
+          }
+        }
+        // fill from top
+        for (let r=write; r>=0; r--){
+          board[r][c] = { colorIndex: randInt(COLORS.length), jelly:false };
+        }
+      }
+
+      // preserve jelly positions (jelly is on the cell, not the candy)
+      // In our model, jelly is stored in the cell object, so it would be lost on drop.
+      // Fix: track jelly map separately each level and reapply after drops.
+      // We'll rebuild a jellyMap each cycle based on prior render’s DOM markers.
+      // Easiest: store jelly in a separate boolean grid.
+      // So: implement jellyMap properly (below) and redo this function.
+      break; // safety; replaced by jellyMap version
+    }
+  }
+
+  // We'll store jelly as separate layer so it doesn't move with candies (Candy Crush "jelly").
+  let jellyMap = []; // boolean per cell
+
+  function initJellyMap(){
+    jellyMap = Array.from({length:ROWS}, ()=>Array.from({length:COLS}, ()=>false));
+    if (!LEVELS[levelIndex].jelly) return;
+
+    const target = LEVELS[levelIndex].goal.jellyTarget;
+    let placed=0, tries=0;
+    while (placed<target && tries++<900){
+      const r = 2 + randInt(ROWS-2);
+      const c = randInt(COLS);
+      if (!jellyMap[r][c]){
+        jellyMap[r][c]=true;
+        placed++;
+      }
+    }
+  }
+
+  function generateBoard(){
+    makeEmptyBoard();
+    for (let r=0;r<ROWS;r++){
+      for (let c=0;c<COLS;c++){
+        let attempts=0;
+        while (attempts++<50){
+          board[r][c] = { colorIndex: randInt(COLORS.length) };
+          if (!hasMatchAt(r,c)) break;
+        }
+      }
+    }
+    initJellyMap();
+  }
+
+  async function clearMatchesCascadeProper(){
+    let chain = 0;
+    while (true){
+      const { list, groups } = findMatches();
+      if (list.length === 0) break;
+
+      chain++;
+
+      // pop
+      for (const pos of list){
+        const el = cellEl(pos.r,pos.c)?.querySelector(".candy");
+        if (el) el.classList.add("pop");
+      }
+      await sleep(110);
+
+      // scoring
+      let roundScore = 0;
+      for (const g of groups) roundScore += scoreForGroupLen(g.length);
+      roundScore += (chain-1) * 120;
+      score += roundScore;
+
+      // clear + goals
+      for (const {r,c} of list){
+        const cell = board[r][c];
+        if (!cell) continue;
+        const colorId = COLORS[cell.colorIndex].id;
+        collected[colorId] = (collected[colorId]||0) + 1;
+
+        if (jellyMap[r][c]){
+          jellyMap[r][c] = false;
+          jellyCleared++;
+        }
+        board[r][c] = null;
+      }
+
+      renderBoard(true);
+      await sleep(60);
+
+      // gravity
+      for (let c=0;c<COLS;c++){
+        let write = ROWS-1;
+        for (let r=ROWS-1;r>=0;r--){
+          if (board[r][c] != null){
+            if (write !== r){
+              board[write][c] = board[r][c];
+              board[r][c] = null;
+            }
+            write--;
+          }
+        }
+        for (let r=write;r>=0;r--){
+          board[r][c] = { colorIndex: randInt(COLORS.length) };
+        }
+      }
+
+      renderBoard(true);
+      await sleep(60);
+    }
+  }
+
+  // --------- Possible move check (simple) ----------
+  function anyPossibleMove(){
+    // Try swapping each cell with right/down and see if it makes a match.
+    for (let r=0;r<ROWS;r++){
+      for (let c=0;c<COLS;c++){
+        const a={r,c};
+        for (const d of [{dr:0,dc:1},{dr:1,dc:0}]){
+          const b={r:r+d.dr,c:c+d.dc};
+          if (!inBounds(b.r,b.c)) continue;
+          swapCells(a,b);
+          const ok = findMatches().list.length>0;
+          swapCells(a,b);
+          if (ok) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function shuffleBoard(){
+    // Fisher-yates shuffle of color indices
+    const flat = [];
+    for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++) flat.push(board[r][c].colorIndex);
+    for (let i=flat.length-1;i>0;i--){
+      const j = randInt(i+1);
+      [flat[i],flat[j]]=[flat[j],flat[i]];
+    }
+    let k=0;
+    for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++) board[r][c].colorIndex = flat[k++];
+
+    // try to eliminate immediate matches
+    for (let r=0;r<ROWS;r++){
+      for (let c=0;c<COLS;c++){
+        let attempts=0;
+        while (hasMatchAt(r,c) && attempts++<20){
+          board[r][c].colorIndex = randInt(COLORS.length);
+        }
+      }
+    }
+    renderBoard(true);
+  }
+
+  // --------- Hammer pickup ----------
+  let hammer = { active:false, time:0, pos:null };
+
+  function placeHammer(){
+    // place 1 hammer per level (not level 1 often, but keep fun)
+    hammer.active = true;
+    hammer.time = 0;
+    // pick a random cell not in top row
+    let r=2+randInt(ROWS-2), c=randInt(COLS);
+    hammer.pos = {r,c};
+  }
+
+  function hammerOnCell(r,c){
+    return hammer.active && hammer.pos && hammer.pos.r===r && hammer.pos.c===c;
+  }
+
+  // When hammer active, matching not required: tap barrel-like smash? (we’ll do: hammer lets you remove one candy by tapping it)
+  // But for Candy feel: hammer power = smash matched candies automatically on swap collisions.
+  // We'll implement: HAMMER TIMER; if active, any swap that touches a candy removes it + score (like a simple booster).
+  function activateHammer(){
+    hammer.active = false;
+    hammer.pos = null;
+    // Give player "hammer time" where any candy in a swap can be cleared (1 per move) for a few seconds
+    playerHammerTime = 7.0;
+  }
+
+  let playerHammerTime = 0;
+
+  // --------- Rendering ----------
+  function cellEl(r,c){
+    return boardEl.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
+  }
+
+  function renderBoard(withAnim=false){
+    boardEl.style.setProperty("--cell", `${Math.max(40, Math.min(54, Math.floor(Math.min(innerWidth, innerHeight)/12)))}px`);
+
+    if (boardEl.childElementCount === 0){
+      // initial build
+      for (let r=0;r<ROWS;r++){
+        for (let c=0;c<COLS;c++){
+          const cell = document.createElement("div");
+          cell.className = "cell";
+          cell.dataset.r = String(r);
+          cell.dataset.c = String(c);
+          cell.addEventListener("pointerdown", (e)=>{ e.preventDefault(); onCellTap(r,c); });
+          boardEl.appendChild(cell);
+        }
+      }
+    }
+
+    for (let r=0;r<ROWS;r++){
+      for (let c=0;c<COLS;c++){
+        const cell = cellEl(r,c);
+        cell.classList.toggle("selected", selected && selected.r===r && selected.c===c);
+        cell.classList.toggle("jelly", !!jellyMap[r][c]);
+
+        cell.innerHTML = "";
+        const candy = document.createElement("div");
+        candy.className = "candy";
+        const col = colorOf(board[r][c].colorIndex);
+        candy.style.background = col.css;
+
+        // hammer pickup icon
+        if (hammerOnCell(r,c)){
+          candy.style.boxShadow = "inset 0 10px 18px rgba(255,255,255,.14), inset 0 -10px 18px rgba(0,0,0,.22), 0 0 0 3px rgba(255,224,138,.28)";
+          const badge = document.createElement("div");
+          badge.style.position="absolute";
+          badge.style.inset="0";
+          badge.style.display="grid";
+          badge.style.placeItems="center";
+          badge.style.fontWeight="900";
+          badge.style.fontSize="18px";
+          badge.style.color="#0b1020";
+          badge.textContent="🔨";
+          candy.appendChild(badge);
+        }
+
+        if (withAnim) candy.classList.add("drop");
+        cell.appendChild(candy);
+      }
+    }
+
+    updateHUD();
+  }
+
+  // --------- Gameplay ----------
+  function isAdjacent(a,b){ return manhattan(a,b)===1; }
+
+  async function onCellTap(r,c){
+    if (busy) return;
+
+    // pick up hammer on tap
+    if (hammerOnCell(r,c)){
+      activateHammer();
+      score += 250;
+      playerHammerTime = 7.0;
+      renderBoard(true);
+      return;
+    }
+
+    if (!selected){
+      selected = {r,c};
+      renderBoard(false);
+      return;
+    }
+
+    const a = selected;
+    const b = {r,c};
+
+    // deselect same
+    if (a.r===b.r && a.c===b.c){
+      selected = null;
+      renderBoard(false);
+      return;
+    }
+
+    if (!isAdjacent(a,b)){
+      selected = {r,c};
+      renderBoard(false);
+      return;
+    }
+
+    // attempt swap
+    busy = true;
+    selected = null;
+
+    swapCells(a,b);
+    renderBoard(true);
+    await sleep(90);
+
+    // hammer-time: clear one candy involved in swap instantly (booster feel)
+    if (playerHammerTime > 0){
+      // remove the "target" cell (b) as the smashed candy
+      score += 180;
+      const colorId = COLORS[board[b.r][b.c].colorIndex].id;
+      collected[colorId] = (collected[colorId]||0) + 1;
+
+      if (jellyMap[b.r][b.c]){ jellyMap[b.r][b.c]=false; jellyCleared++; }
+      board[b.r][b.c] = null;
+
+      // drop in that column
+      const ccol = b.c;
+      let write = ROWS-1;
+      for (let rr=ROWS-1; rr>=0; rr--){
+        if (board[rr][ccol] != null){
+          if (write !== rr){
+            board[write][ccol] = board[rr][ccol];
+            board[rr][ccol] = null;
+          }
+          write--;
+        }
+      }
+      for (let rr=write; rr>=0; rr--) board[rr][ccol] = { colorIndex: randInt(COLORS.length) };
+
+      playerHammerTime = Math.max(0, playerHammerTime - 1.2);
+      renderBoard(true);
+      await sleep(80);
+    }
+
+    const matchesNow = findMatches().list.length > 0;
+    if (!matchesNow){
+      // revert swap
+      swapCells(a,b);
+      renderBoard(true);
+      await sleep(80);
+      busy = false;
+      return;
+    }
+
+    // consume move only if swap produced a match
+    moves = Math.max(0, moves - 1);
+
+    await clearMatchesCascadeProper();
+
+    // If no moves possible, auto-shuffle
+    if (!anyPossibleMove()) shuffleBoard();
+
+    // check win/lose
+    const status = checkLevelStatus();
+    renderBoard(true);
+
+    if (status === "win"){
+      busy = false;
+      await sleep(120);
+      onLevelWin();
+      return;
+    }
+    if (status === "lose"){
+      busy = false;
+      await sleep(120);
+      onLevelLose();
+      return;
+    }
+
+    busy = false;
+  }
+
+  function checkLevelStatus(){
+    const L = LEVELS[levelIndex];
+    const goal = L.goal;
+
+    const winScore = (score >= (goal.scoreTarget ?? goal.target ?? Infinity));
+    const winCollect = goal.type==="collect" ? (collected[goal.color] >= goal.target) : true;
+    const winJelly = goal.type==="jelly+score" ? (jellyCleared >= goal.jellyTarget) : true;
+
+    const won =
+      (goal.type==="score" && score >= goal.target) ||
+      (goal.type==="collect" && collected[goal.color] >= goal.target) ||
+      (goal.type==="jelly+score" && jellyCleared >= goal.jellyTarget && score >= goal.scoreTarget);
+
+    if (won) return "win";
+    if (moves <= 0) return "lose";
+    return "play";
+  }
+
+  function onLevelWin(){
+    if (levelIndex >= 2){
+      showOverlay(
+        "You beat all 3 levels!",
+        "Nice. Want to replay for a higher score?",
+        [
+          `Final score: ${score}`,
+          `Level 2 collected Reds: ${collected.R}`,
+          `Level 3 jelly cleared: ${jellyCleared}`
+        ],
+        "Restart",
+        ()=>{ hideOverlay(); startLevel(0, true); }
+      );
+      return;
+    }
+
+    showOverlay(
+      `Level ${levelIndex+1} Complete!`,
+      "Moving to the next level.",
+      [
+        `Score: ${score}`,
+        `Moves left: ${moves}`,
+        levelIndex===0 ? "Next: collect Red candies." : "Next: clear jelly tiles AND hit a score target."
+      ],
+      "Next Level",
+      ()=>{ hideOverlay(); startLevel(levelIndex+1, false); },
+      "Close",
+      ()=>hideOverlay()
+    );
+  }
+
+  function onLevelLose(){
+    const L = LEVELS[levelIndex];
+    showOverlay(
+      "Out of moves",
+      "Try again — look for 4+ matches to get more score per move.",
+      [
+        `Level: ${levelIndex+1} (${L.title})`,
+        `Score: ${score}`,
+        `Hint: keep swaps near jelly tiles in Level 3.`
+      ],
+      "Retry Level",
+      ()=>{ hideOverlay(); startLevel(levelIndex, false); }
+    );
+  }
+
+  // --------- Buttons ----------
+  document.getElementById("restartBtn").onclick = () => startLevel(0, true);
+  document.getElementById("shuffleBtn").onclick = () => { if(!busy){ shuffleBoard(); } };
+  document.getElementById("helpBtn").onclick = () => {
+    showOverlay(
+      "How to Play",
+      "A simple mobile Match-3 (Candy Crush-style).",
+      [
+        "Tap a candy, then tap an adjacent candy to swap.",
+        "Matches of 3+ clear and cascade new candies down.",
+        "Moves only spend when your swap makes a match.",
+        "🔨 Hammer: tap it to activate; for ~7s, each successful swap smashes an extra candy.",
+        "Level 3: clear jelly tiles by matching on those cells."
+      ],
+      "Close",
+      ()=>hideOverlay()
+    );
+  };
+
+  // --------- Start / Level init ----------
+  function startLevel(i, showIntro){
+    levelIndex = i;
+    score = (i===0) ? 0 : score; // keep score across levels (Candy-ish). Change to reset if you prefer.
+    moves = LEVELS[levelIndex].moves;
+    resetProgress();
+
+    generateBoard();
+    // place hammer for levels 2 and 3 (and sometimes 1)
+    if (levelIndex >= 1) placeHammer(); else hammer = {active:false,time:0,pos:null};
+    playerHammerTime = 0;
+    selected = null;
+    busy = false;
+
+    renderBoard(false);
+
+    if (!anyPossibleMove()) shuffleBoard();
+
+    if (showIntro){
+      showOverlay(
+        "Match-3 (3 Levels)",
+        "Candy Crush-style: swap adjacent candies to make matches, cascade, and complete goals.",
+        [
+          "Level 1: Score target",
+          "Level 2: Collect Reds",
+          "Level 3: Clear jelly + score",
+          "Mobile friendly: just tap-tap to swap"
+        ],
+        "Play",
+        ()=>hideOverlay()
+      );
+    }
+  }
+
+  // keep hammer timer ticking (simple)
+  let last = performance.now();
+  function tick(now){
+    const dt = Math.min(0.033, (now-last)/1000);
+    last = now;
+    if (playerHammerTime > 0){
+      playerHammerTime = Math.max(0, playerHammerTime - dt);
+      // subtle HUD update without rerendering whole board
+      document.getElementById("goalText").textContent = (()=>{
+        const L = LEVELS[levelIndex];
+        if (L.goal.type==="score") return `Score ${L.goal.target}`;
+        if (L.goal.type==="collect") return `Collect ${L.goal.target} ${L.goal.color} (you: ${collected[L.goal.color]})`;
+        return `Clear ${L.goal.jellyTarget} jelly (you: ${jellyCleared}) + Score ${L.goal.scoreTarget}`;
+      })();
+      document.getElementById("moves").textContent = String(moves);
+      document.getElementById("score").textContent = String(score);
+    } else {
+      // still show progress in goal text
+      const L = LEVELS[levelIndex];
+      if (L.goal.type==="collect") elGoalText.textContent = `Collect ${L.goal.target} ${L.goal.color} (you: ${collected[L.goal.color]})`;
+      if (L.goal.type==="jelly+score") elGoalText.textContent = `Clear ${L.goal.jellyTarget} jelly (you: ${jellyCleared}) + Score ${L.goal.scoreTarget}`;
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // Start
+  startLevel(0, true);
+  requestAnimationFrame(tick);
+
+})();
+</script>
+</body>
+</html>
